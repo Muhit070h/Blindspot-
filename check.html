@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BLINDSPOT check</title>
+<body style="background:#000;color:#f5f5f7;font:15px/1.5 system-ui;padding:20px;overflow-wrap:anywhere">
+<h2>BLINDSPOT check</h2><div id="out"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const say = (ok, text) => { const p = document.createElement('p'); p.textContent = (ok ? '✅ ' : '❌ ') + text; document.getElementById('out').appendChild(p); };
+const step = async (name, fn) => { try { const info = await fn(); say(true, name + (info ? ': ' + info : '')); return true; } catch (e) { say(false, name + ': ' + (e.message || e)); return false; } };
+const must = ({ data, error }) => { if (error) throw error; return data; };
+(async () => {
+  await step('New app on website', async () => {
+    const html = await (await fetch('./index.html?v=' + Date.now(), { cache: 'no-store' })).text();
+    if (!html.includes('netAddToNetwork')) throw new Error('index.html is old. Upload the newest one');
+  });
+  const db = supabase.createClient('https://euenkhaxohebjpfzhssh.supabase.co', 'sb_publishable_5EcdUs71G91Kr-_w1nVhxQ_nS-R91U6');
+  let me;
+  if (!await step('Signed in', async () => { const s = must(await db.auth.getSession()).session; if (!s) throw new Error('Not signed in. Open the app, Network, Sign in'); me = s.user.id; return s.user.email; })) return;
+  await step('Profile (my ID)', async () => must(await db.from('profiles').select('code').eq('id', me).single()).code);
+  await step('Friends I added', async () => String(must(await db.from('friends').select('friend')).length));
+  let mine;
+  await step('Networks', async () => {
+    const n = must(await db.from('networks').select('id,name,owner,network_members(user_id)'));
+    mine = n.find(x => x.owner === me && x.network_members.length) || n.find(x => x.owner === me);
+    return n.map(x => x.owner === me ? `mine "${x.name}" (${x.network_members.length} members)` : `joined "${x.name}"`).join(', ') || 'none';
+  });
+  await step('Upload permission (test row, removed after)', async () => {
+    const row = must(await db.from('items').insert({ kind: 'video', title: 'check', url: 'check', visibility: mine ? 'network' : 'private' }).select().single());
+    try { if (mine) must(await db.from('item_networks').insert({ item_id: row.id, network_id: mine.id })); }
+    finally { must(await db.from('items').delete().eq('id', row.id)); }
+  });
+  await step('Videos and voices', async () => {
+    const r = must(await db.from('items').select('owner,kind,visibility'));
+    const own = r.filter(x => x.owner === me);
+    return `shared by me ${own.length}, received from friends ${r.length - own.length}`;
+  });
+  await step('Voice storage', async () => { must(await db.storage.from('voices').list(me, { limit: 1 })); });
+})();
+</script>
